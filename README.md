@@ -1,0 +1,77 @@
+# doujin-db
+
+駿河屋の買取検索(https://www.suruga-ya.jp/kaitori/search_buy)を情報源とする、
+同人誌(同人カテゴリ)のメタデータデータベース。Hugging Face Dataset として継続更新することを目指す。
+
+## 調査結果(2027-01-01 時点)
+
+### エンドポイントと取得方式
+
+- 買取検索は AJAX ではなく**サーバーサイドレンダリングの HTML**。`curl` + パースで取得可能。
+- 検索結果は 1 ページ 20 件。`page=N` でページ送りで、35,090 件(1,755 ページ)の検索で 1,700 ページ目まで確認済み(上限は未到達)。
+- **search_word 空では 0 件**になる(総ざらい不可)。`*` などのワイルドカードも不可。
+  全件取得には検索語の分割列挙、または `restrict[]` ファセット + ページ送りの併用が必要。
+- 並び替え: `sort=modificationTime:descending`(更新の新しい順)等が指定可能 → **継続更新はこれで新着/価格変動を追える**。
+- robots.txt: `/kaitori/` は禁止でない。`Crawl-delay: 30` 指定あり(実運用では間隔を守る)。
+
+### URL パラメータ
+
+| パラメータ | 意味 | 例 |
+|---|---|---|
+| `category` | カテゴリ。同人は `11`、子カテゴリ `1100`(同人誌)/`1101`(同人ソフト)/雑貨・小物 | `category=1100` |
+| `search_word` | 検索語(必須) | `search_word=少女` |
+| `page` | ページ番号(1 から) | `page=2` |
+| `sort` | 並び替え | `sort=modificationTime:descending` |
+| `restrict[]` | ファセット絞り込み | `restrict[]=release_year=%5B2022%2C%2A%5D` |
+| `p_hyoji` | 成年向け表示設定(未確認・要調査) | `p_hyoji=0` |
+
+確認済みファセット: `release_year`(発売年)、カテゴリ、元ネタ、メーカー、`expensive_purchase`(高価買取)、メール見積、リスト変動(価格上昇中/新規追加)。
+
+### 取得可能なフィールド
+
+**検索結果一覧(1 レコードにつき)**: 商品コード、カテゴリ名、タイトル / 作者 / サークル(` / ` 区切り)、発売日、型番、買取価格。
+価格は hidden input `kakaku` に数値で埋め込まれており、`-1` は「メールにてお見積」(価格未定)を意味する。
+
+**詳細ページ(`/kaitori/kaitori_detail/<商品コード>`)で追加取得可能**: JAN、定価、メーカー、カテゴリ階層(同人 ≫ 同人ソフト ≫ 音楽CD ≫ ドラマ)、備考(メディア情報等)、販売ページへのリンク。
+
+## スキーマ案(JSONL / Parquet 共通)
+
+| カラム | 型 | 説明 |
+|---|---|---|
+| `product_code` | string | 駿河屋商品コード(主キー)。`ZHORE...` 形式と数字のみ形式がある |
+| `category` | string | 一覧表示のカテゴリ名(例: 男性向一般同人誌)。詳細ページ取得時は階層も追加可 |
+| `title` | string | タイトル |
+| `author` | string? | 作者(3 要素以上のタイトル時のみ) |
+| `circle` | string? | サークル名 |
+| `model_number` | string? | 型番(JAN は詳細ページのみ) |
+| `release_date` | date? | 発売日 `YYYY-MM-DD` |
+| `buy_price` | int? | 買取価格(円)。価格未定は null |
+| `price_type` | string | `fixed` / `mail_estimate` / `unknown` |
+| `url` | string | 詳細ページ URL |
+| `crawled_at` | datetime | 取得日時(JST)。価格変動を追うための必須管理カラム |
+
+`sample/sample.jsonl` に実データ 20 件のサンプルあり(search_word=少女、1 ページ目)。
+
+## データセット運用案(Hugging Face)
+
+- **形式**: Parquet を正、JSONL を生データとして同梱。
+- **更新方式**: スナップショット方式(定期再生成 + 上書きコミット、revisions で履歴管理)を基本に、
+  価格推移を重視するなら日付パーティション(`data/YYYY-MM/*.parquet`)も検討。
+- **更新戦略**: 日常の更新は `sort=modificationTime:descending` で上位 N ページを取得し、
+  `product_code` をキーにマージ(upsert)。`crawled_at` で各レコードの鮮度が分かる。
+- 詳細ページの取得は 1 件 = 1 リクエストのため、初回バックフィルでは全件詳細取得を避け、
+  一覧ページで取れる範囲を基本とし、必要に応じ新着分のみの詳細取得を推奨。
+
+## ディレクトリ構成
+
+```
+scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
+sample/sample.jsonl       # サンプルデータ(20 件)
+sample/parse.log          # 直近のパースログ
+```
+
+## 注意事項
+
+- データの利用・再配布は駿河屋の利用規約を確認のうえ判断する(買取価格は常に変動する参考価格)。
+- クロールは Crawl-delay: 30 を尊重し、深夜帯など負荷の少ない時間帯で実行する。
+- 検索結果は既定で成年向け商品が除外表示される。全件を対象にする場合の取得条件(`p_hyoji` 等)は要追加検証。
