@@ -41,11 +41,14 @@ def main() -> None:
     api.create_repo(args.repo, repo_type="dataset", private=args.private, exist_ok=True)
 
     ts = datetime.now(JST).isoformat(timespec="seconds")
+    allow = ["*.parquet", "*.jsonl", "data/*.parquet", "data/*.jsonl", "README.md"]
+    if Path("README.md").exists():  # データセットカード
+        allow.append("README.md")
     api.upload_folder(
-        folder_path=str(data_dir),
+        folder_path=".",
         repo_id=args.repo,
         repo_type="dataset",
-        allow_patterns=["*.parquet", "*.jsonl"],
+        allow_patterns=allow,
         commit_message=f"update: {ts}",
     )
     print(f"アップロード完了: {args.repo} ({len(files)} ファイル, {ts})", file=sys.stderr)

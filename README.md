@@ -1,3 +1,43 @@
+---
+pretty_name: 駿河屋 同人メタデータDB
+tags:
+  - japanese
+  - metadata
+  - doujinshi
+  - commerce
+source_datasets:
+  - name: 駿河屋 買取検索
+    url: https://www.suruga-ya.jp/kaitori/search_buy?category=11
+dataset_info:
+  features:
+    - name: product_code
+      dtype: string
+    - name: category
+      dtype: string
+    - name: title
+      dtype: string
+    - name: author
+      dtype: string
+    - name: circle
+      dtype: string
+    - name: model_number
+      dtype: string
+    - name: release_date
+      dtype: string
+    - name: buy_price
+      dtype: int32
+    - name: price_type
+      dtype: string
+    - name: url
+      dtype: string
+    - name: crawled_at
+      dtype: string
+  config_name: default
+  splits:
+    - name: train
+      dataset_name: data/seed.parquet
+---
+
 # doujin-db
 
 駿河屋の買取検索(https://www.suruga-ya.jp/kaitori/search_buy)を情報源とする、
@@ -86,8 +126,8 @@ HF_TOKEN=hf_xxx python3 scripts/upload_hf.py --repo negineri/doujin-db
 
 注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
 全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)でカバー範囲が決まるため、要検討。
-シード 100 件の内訳: 女性向け一般同人誌 55 / 男性向一般同人誌 44 / 同人ノベル DVD 1、
-買取価格あり 21 件(中央値 450 円)、メール見積り 79 件。
+シード 500 件の内訳: 男性向一般同人誌 257 / 女性向け一般同人誌 181 / その他ソフト 62、
+買取価格あり 97 件(中央値 500 円)、メール見積り 401 件。発売日は 1995〜2026 年が混在。
 
 ## ディレクトリ構成
 
@@ -96,8 +136,8 @@ scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、product_code �
 scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
 scripts/to_parquet.py     # JSONL → Parquet 変換(zstd)
 scripts/upload_hf.py      # HF Dataset へのアップロード
-data/seed.jsonl           # シードデータ(100 件、2027-01-01 取得)
-data/seed.parquet         # 同上 Parquet 版(9.7KB)
+data/seed.jsonl           # シードデータ(500 件、2027-01-01 取得)
+data/seed.parquet         # 同上 Parquet 版(32KB)
 sample/sample.jsonl       # 開発用サンプル(20 件)
 requirements.txt          # pyarrow / huggingface_hub
 ```
