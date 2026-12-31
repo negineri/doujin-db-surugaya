@@ -76,10 +76,16 @@ python3 scripts/parse_search.py page.html > out.jsonl
 
 # JSONL → Parquet(HF 用正データ)
 python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet
+
+# Hugging Face Dataset へアップロード(要 HF_TOKEN)
+HF_TOKEN=hf_xxx python3 scripts/upload_hf.py --repo negineri/doujin-db
 ```
 
+定期更新は cron 等で「crawl.py → to_parquet.py → upload_hf.py」を順に実行する。
+アップロードはスナップショット上書き方式で、HF Hub の revisions がそのまま履歴になる。
+
 注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
-全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)が カバー範囲が決まるため、要検討。
+全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)でカバー範囲が決まるため、要検討。
 シード 100 件の内訳: 女性向け一般同人誌 55 / 男性向一般同人誌 44 / 同人ノベル DVD 1、
 買取価格あり 21 件(中央値 450 円)、メール見積り 79 件。
 
@@ -89,9 +95,11 @@ python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet
 scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、product_code で upsert)
 scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
 scripts/to_parquet.py     # JSONL → Parquet 変換(zstd)
+scripts/upload_hf.py      # HF Dataset へのアップロード
 data/seed.jsonl           # シードデータ(100 件、2027-01-01 取得)
 data/seed.parquet         # 同上 Parquet 版(9.7KB)
 sample/sample.jsonl       # 開発用サンプル(20 件)
+requirements.txt          # pyarrow / huggingface_hub
 ```
 
 ## 注意事項
