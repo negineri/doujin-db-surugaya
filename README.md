@@ -62,12 +62,36 @@
 - 詳細ページの取得は 1 件 = 1 リクエストのため、初回バックフィルでは全件詳細取得を避け、
   一覧ページで取れる範囲を基本とし、必要に応じ新着分のみの詳細取得を推奨。
 
+## スクリプトの使い方
+
+```bash
+# 最新更新順で 5 ページ(100 件)取得し data/seed.jsonl に upsert(約 3 分)
+python3 scripts/crawl.py --pages 5 --out data/seed.jsonl
+
+# 取得前に URL 確認のみ
+python3 scripts/crawl.py --pages 5 --dry-run
+
+# HTML 1 ファイルをパースして JSONL 出力
+python3 scripts/parse_search.py page.html > out.jsonl
+
+# JSONL → Parquet(HF 用正データ)
+python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet
+```
+
+注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
+全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)が カバー範囲が決まるため、要検討。
+シード 100 件の内訳: 女性向け一般同人誌 55 / 男性向一般同人誌 44 / 同人ノベル DVD 1、
+買取価格あり 21 件(中央値 450 円)、メール見積り 79 件。
+
 ## ディレクトリ構成
 
 ```
+scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、product_code で upsert)
 scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
-sample/sample.jsonl       # サンプルデータ(20 件)
-sample/parse.log          # 直近のパースログ
+scripts/to_parquet.py     # JSONL → Parquet 変換(zstd)
+data/seed.jsonl           # シードデータ(100 件、2027-01-01 取得)
+data/seed.parquet         # 同上 Parquet 版(9.7KB)
+sample/sample.jsonl       # 開発用サンプル(20 件)
 ```
 
 ## 注意事項
