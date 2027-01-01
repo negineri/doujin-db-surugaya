@@ -100,6 +100,9 @@ dataset_info:
   `first_seen_at` / `last_seen_at` で鮮度とカタログ脱落候補を判定する。
 - **ソート・ファセット**: 一覧のソートは `sort` パラメータ。ファセット `restrict[]=purchase_hendou=新規追加`
   で「新規追加」の絞り込みも可能。
+- **脱落対応方針**: フル再クロールは行わず、`scripts/audit_stale.py` による標本調査で担保する。
+  `last_seen_at` が 90 日以上前のレコードから抜き取り、詳細ページの生存確認から脱落率を外挿する。
+  脱落率が有意に高い場合のみ対象スライスの再取得を検討する。
 - 詳細ページの取得は 1 件 = 1 リクエストのため、初回バックフィルでは全件詳細取得を避け、
   一覧ページで取れる範囲を基本とし、必要に応じ新着分のみの詳細取得を推奨。
 
@@ -120,6 +123,9 @@ python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet
 
 # Hugging Face Dataset へアップロード(要 HF_TOKEN)
 HF_TOKEN=hf_xxx python3 scripts/upload_hf.py --repo negineri/doujin-db
+
+# 脱落の標本調査(詳細ページを再取得して生存確認。30 件で約 15 分)
+python3 scripts/audit_stale.py --db data/seed.jsonl --sample 30
 ```
 
 定期更新は cron 等で「crawl.py → to_parquet.py → upload_hf.py」を順に実行する。
@@ -137,6 +143,7 @@ scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、product_code �
 scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
 scripts/to_parquet.py     # JSONL → Parquet 変換(zstd)
 scripts/upload_hf.py      # HF Dataset へのアップロード
+scripts/audit_stale.py    # カタログ脱落の標本調査(脱落率を母集団へ外挿)
 data/seed.jsonl           # シードデータ(500 件、2027-01-01 取得)
 data/seed.parquet         # 同上 Parquet 版(32KB)
 sample/sample.jsonl       # 開発用サンプル(20 件)
