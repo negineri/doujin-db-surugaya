@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+
+# バックフィルのマスター(約 700MB 想定)とログはローカル管理
+data/doujin.jsonl
+data/backfill.log
