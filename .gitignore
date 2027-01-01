@@ -1,6 +1,11 @@
 __pycache__/
 *.pyc
 
-# バックフィルのマスター(約 700MB 想定)とログはローカル管理
+# マスター DB と生成物はローカル管理(公開物は HF の Parquet)
+data/doujin.sqlite
+data/doujin.sqlite-journal
+data/doujin.sqlite-wal
+data/doujin.sqlite-shm
 data/doujin.jsonl
+data/doujin.parquet
 data/backfill.log

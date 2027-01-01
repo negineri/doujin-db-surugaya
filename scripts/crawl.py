@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""駿河屋 買取検索のクローラ。最新更新順でページ取得し、JSONL に追記する。
+"""駿河屋 買取検索のクローラ。最新更新順でページ取得し、SQLite に upsert する。
 
-Crawl-delay: 30 を尊重してリクエスト間に待挿入する。
-同一 product_code は最新スナップショットで上書き(upsert)する。
+Crawl-delay: 30 を尊重してリクエスト間に待機插入する。
+product_code を主キーに upsert し、first_seen_at は初回登録時の値を維持する。
 
 使い方:
-    python3 scripts/crawl.py --pages 5 --out data/doujin.jsonl
-    python3 scripts/crawl.py --dry-run          # 取得せず URL 表示のみ
+    python3 scripts/crawl.py --pages 5 --db data/doujin.sqlite
+    python3 scripts/crawl.py --adult-s 3 --pages 5   # 成年向けのみ
+    python3 scripts/crawl.py --dry-run               # 取得せず URL 表示のみ
 """
 
 import argparse
-import json
-import os
+import sqlite3
 import sys
 import time
 import urllib.parse
@@ -25,6 +25,47 @@ from parse_search import parse  # noqa: E402
 BASE = "https://www.suruga-ya.jp/kaitori/search_buy"
 UA = "Mozilla/5.0 (compatible; doujin-db-bot; contact: negineri)"
 JST = timezone(timedelta(hours=9))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS items (
+    product_code  TEXT PRIMARY KEY,
+    category      TEXT,
+    title         TEXT,
+    author        TEXT,
+    circle        TEXT,
+    model_number  TEXT,
+    release_date  TEXT,
+    url           TEXT,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_items_last_seen ON items(last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_items_release  ON items(release_date);
+"""
+
+UPSERT = """
+INSERT INTO items (product_code, category, title, author, circle, model_number,
+                   release_date, url, first_seen_at, last_seen_at)
+VALUES (:product_code, :category, :title, :author, :circle, :model_number,
+        :release_date, :url, :last_seen_at, :last_seen_at)
+ON CONFLICT(product_code) DO UPDATE SET
+    category     = excluded.category,
+    title        = excluded.title,
+    author       = excluded.author,
+    circle       = excluded.circle,
+    model_number = excluded.model_number,
+    release_date = excluded.release_date,
+    url          = excluded.url,
+    last_seen_at = excluded.last_seen_at
+"""
+
+
+def init_db(path: str) -> sqlite3.Connection:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)
+    conn.commit()
+    return conn
 
 
 def fetch(url: str, delay: float) -> str:
@@ -46,14 +87,8 @@ def build_url(category: int, page: int, sort: str, adult_s: str | None = None) -
     return f"{BASE}?{urllib.parse.urlencode(params)}"
 
 
-def load_existing(path: Path) -> dict[str, dict]:
-    store: dict[str, dict] = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                rec = json.loads(line)
-                store[rec["product_code"]] = rec
-    return store
+def count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
 
 
 def main() -> None:
@@ -64,28 +99,17 @@ def main() -> None:
     ap.add_argument("--sort", default="modificationTime:descending")
     ap.add_argument("--adult-s", default=None, help="3 = 成年向けのみ取得(既定は成年向けを除く)")
     ap.add_argument("--delay", type=float, default=31.0, help="リクエスト間隔(秒)。Crawl-delay: 30")
-    ap.add_argument("--out", default="data/doujin.jsonl")
-    ap.add_argument("--save-every", type=int, default=100, help="N ページごとに中間保存(長時間バックフィル用)")
+    ap.add_argument("--db", default="data/doujin.sqlite")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    out = Path(args.out)
     if args.dry_run:
         for p in range(args.start_page, args.start_page + args.pages):
             print(build_url(args.category, p, args.sort, args.adult_s))
         return
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    store = load_existing(out)
-    before = len(store)
-
-    def save(store: dict) -> None:
-        # 一時ファイルへ書いてから rename。書き出し中のクラッシュでマスターを壊さない
-        tmp = out.with_name(out.name + ".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            for rec in store.values():
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        os.replace(tmp, out)
+    conn = init_db(args.db)
+    before = count(conn)
 
     for p in range(args.start_page, args.start_page + args.pages):
         url = build_url(args.category, p, args.sort, args.adult_s)
@@ -96,21 +120,14 @@ def main() -> None:
             print(f"[warn] page={p} 取得失敗: {e}", file=sys.stderr)
             continue
         records = parse(html, crawled_at)
-        for r in records:
-            code = r["product_code"]
-            prev = store.get(code)
-            # 初回確認時は last_seen_at をそのまま初回日時とする
-            r["first_seen_at"] = (prev or {}).get("first_seen_at") or r["last_seen_at"]
-            store[code] = r
-        print(f"[ok] page={p} {len(records)} 件 (累計 {len(store)} 件)", file=sys.stderr)
+        conn.executemany(UPSERT, records)
+        conn.commit()  # ページ単位でコミット。クラッシュ時の欠損は高々 1 ページ
+        print(f"[ok] page={p} {len(records)} 件 (累計 {count(conn)} 件)", file=sys.stderr)
         if not records:
             print("[info] 0 件のため以降のページ取得を打ち切る", file=sys.stderr)
             break
-        if args.save_every and (p - args.start_page + 1) % args.save_every == 0:
-            save(store)
 
-    save(store)
-    print(f"完了: {before} -> {len(store)} 件 を {out} に保存", file=sys.stderr)
+    print(f"完了: {before} -> {count(conn)} 件 を {args.db} に保存", file=sys.stderr)
 
 
 if __name__ == "__main__":

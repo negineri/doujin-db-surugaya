@@ -1,6 +1,9 @@
 # 定期更新の cron 設定例(駿河屋の Crawl-delay: 30 を守るため 1 日 1 回を基本にする)
 #
 # crontab -e で以下を有効化。パスは環境に合わせて変更すること。
-# 1 日 1 回 4:00 に最新更新順 5 ページ(100 件)を取得 → Parquet 再生成 → HF へアップロード
+# 1 日 1 回 4:00 に最新更新順 5 ページ(100 件)を差分取得 → HF へ書き出し(公開 + バックアップ)
 #
-# 0 4 * * * cd /home/negineri/ghq/github.com/negineri/doujin-db-surugaya && /usr/bin/python3 scripts/crawl.py --pages 5 --out data/seed.jsonl && /usr/bin/python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet && HF_TOKEN=hf_xxx /usr/bin/python3 scripts/upload_hf.py --repo negineri/doujin-db >> cron.log 2>&1
+# 0 4 * * * cd /home/negineri/ghq/github.com/negineri/doujin-db-surugaya && /usr/bin/python3 scripts/crawl.py --pages 5 --db data/doujin.sqlite >> cron.log 2>&1 && HF_TOKEN=hf_xxx ops/snapshot_hf.sh >> cron.log 2>&1
+#
+# 標本調査(任意。週 1 回程度):
+# 0 5 * * 1 cd /home/negineri/ghq/github.com/negineri/doujin-db-surugaya && /usr/bin/python3 scripts/audit_stale.py --sample 30 >> audit.log 2>&1

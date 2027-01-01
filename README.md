@@ -33,7 +33,7 @@ dataset_info:
   config_name: default
   splits:
     - name: train
-      dataset_name: data/seed.parquet
+      dataset_name: data/doujin.parquet
 ---
 
 # doujin-db
@@ -82,7 +82,7 @@ dataset_info:
 
 **詳細ページ(`/kaitori/kaitori_detail/<商品コード>`)で追加取得可能**: JAN、定価、メーカー、カテゴリ階層(同人 ≫ 同人ソフト ≫ 音楽CD ≫ ドラマ)、備考(メディア情報等)、販売ページへのリンク。
 
-## スキーマ案(JSONL / Parquet 共通)
+## スキーマ案(SQLite / Parquet 共通)
 
 | カラム | 型 | 説明 |
 |---|---|---|
@@ -101,7 +101,9 @@ dataset_info:
 
 ## データセット運用案(Hugging Face)
 
-- **形式**: HF へは Parquet とデータセットカード(README)のみアップロード。JSONL マスターはローカル管理(リポジトリ肥大化の抑制)。
+- **形式**: 真実源は **SQLite**(`data/doujin.sqlite`、gitignore 済み)。HF へは Parquet とデータセットカード(README)のみ公開する。
+- **バックアップ**: 専用のバックアップ cron は持たず、**定期 HF 書き出し(`ops/snapshot_hf.sh`)が backup を兼ねる**。
+  VM 消失時は HF の最新 Parquet から SQLite へ復元し、前回の書き出し以降の差分を再取得する(完全再取得は HF 公開前の損失のみ)。
 - **更新方式**: スナップショット方式(定期再生成 + 上書きコミット、revisions で履歴管理)を基本に、
   価格推移を重視するなら日付パーティション(`data/YYYY-MM/*.parquet`)も検討。
 - **更新戦略**: 駿河屋に「登録日時順」のソートは無い(選択肢は関連順 / 更新の新しい順 / 発売日 / 価格のみ)。
@@ -119,8 +121,11 @@ dataset_info:
 ## スクリプトの使い方
 
 ```bash
-# 最新更新順で 5 ページ(100 件)取得し data/seed.jsonl に upsert(約 3 分)
-python3 scripts/crawl.py --pages 5 --out data/seed.jsonl
+# 最新更新順で 5 ページ(100 件)取得し SQLite に upsert(約 3 分)
+python3 scripts/crawl.py --pages 5 --db data/doujin.sqlite
+
+# 成年向けのみ取得(全件は既定パス + adult_s=3 パスの 2 パス)
+python3 scripts/crawl.py --adult-s 3 --pages 5
 
 # 取得前に URL 確認のみ
 python3 scripts/crawl.py --pages 5 --dry-run
@@ -128,18 +133,18 @@ python3 scripts/crawl.py --pages 5 --dry-run
 # HTML 1 ファイルをパースして JSONL 出力
 python3 scripts/parse_search.py page.html > out.jsonl
 
-# JSONL → Parquet(HF 用正データ)
-python3 scripts/to_parquet.py data/seed.jsonl data/seed.parquet
+# SQLite → Parquet(HF 用正データ)
+python3 scripts/to_parquet.py data/doujin.sqlite data/doujin.parquet
 
-# Hugging Face Dataset へアップロード(要 HF_TOKEN)
-HF_TOKEN=hf_xxx python3 scripts/upload_hf.py --repo negineri/doujin-db
+# 定期 HF 書き出し(公開 + バックアップ。要 HF_TOKEN)
+HF_TOKEN=hf_xxx ops/snapshot_hf.sh
 
 # 脱落の標本調査(詳細ページを再取得して生存確認。30 件で約 15 分)
-python3 scripts/audit_stale.py --db data/seed.jsonl --sample 30
+python3 scripts/audit_stale.py --sample 30
 ```
 
-定期更新は cron 等で「crawl.py → to_parquet.py → upload_hf.py」を順に実行する。
-アップロードはスナップショット上書き方式で、HF Hub の revisions がそのまま履歴になる。
+日次運用は cron で「crawl.py(差分)→ snapshot_hf.sh」を実行する。
+HF の revisions がそのまま履歴になる。
 
 注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
 全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)でカバー範囲が決まるため、要検討。
@@ -149,12 +154,14 @@ python3 scripts/audit_stale.py --db data/seed.jsonl --sample 30
 ## ディレクトリ構成
 
 ```
-scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、product_code で upsert)
-scripts/parse_search.py   # 検索結果 HTML → JSONL パーサ
-scripts/to_parquet.py     # JSONL → Parquet 変換(zstd)
+scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、SQLite へページ単位 upsert)
+scripts/parse_search.py   # 検索結果 HTML → レコード変換(JSONL 出力)
+scripts/to_parquet.py     # SQLite/JSONL → Parquet 変換(zstd)
 scripts/upload_hf.py      # HF Dataset へのアップロード
-scripts/audit_stale.py    # カタログ脱落の標本調査(脱落率を母集団へ外挿)
-data/seed.jsonl           # シードデータ(500 件、2027-01-01 取得)
+scripts/audit_stale.py    # カタログ脱落の標本調査(SQLite クエリで候補抽出)
+ops/snapshot_hf.sh        # 定期 HF 書き出し(公開 + バックアップ)
+data/doujin.sqlite        # マスター DB(gitignore。ローカル管理)
+data/seed.jsonl           # シードデータ 500 件(テスト用フィクスチャとして保持)
 data/seed.parquet         # 同上 Parquet 版(32KB)
 sample/sample.jsonl       # 開発用サンプル(20 件)
 requirements.txt          # pyarrow / huggingface_hub
