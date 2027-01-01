@@ -34,11 +34,15 @@ def fetch(url: str, delay: float) -> str:
         return res.read().decode("utf-8", errors="replace")
 
 
-def build_url(category: int, page: int, sort: str) -> str:
+def build_url(category: int, page: int, sort: str, adult_s: str | None = None) -> str:
     # search_word は空にできないため、全期間ファセットで緩い検索語を併用する運用とする。
     params = {"category": category, "search_word": "同人", "page": page}
     if sort:
         params["sort"] = sort
+    if adult_s:
+        # adult_s 未指定/0/1/2 = 成年向けを除く(一般)、3 = 成年向けのみ。
+        # 両者は重複しない別集合のため、全件は 2 パスの和集合で取る。
+        params["adult_s"] = adult_s
     return f"{BASE}?{urllib.parse.urlencode(params)}"
 
 
@@ -58,6 +62,7 @@ def main() -> None:
     ap.add_argument("--pages", type=int, default=5, help="取得するページ数")
     ap.add_argument("--start-page", type=int, default=1)
     ap.add_argument("--sort", default="modificationTime:descending")
+    ap.add_argument("--adult-s", default=None, help="3 = 成年向けのみ取得(既定は成年向けを除く)")
     ap.add_argument("--delay", type=float, default=31.0, help="リクエスト間隔(秒)。Crawl-delay: 30")
     ap.add_argument("--out", default="data/doujin.jsonl")
     ap.add_argument("--save-every", type=int, default=100, help="N ページごとに中間保存(長時間バックフィル用)")
@@ -67,7 +72,7 @@ def main() -> None:
     out = Path(args.out)
     if args.dry_run:
         for p in range(args.start_page, args.start_page + args.pages):
-            print(build_url(args.category, p, args.sort))
+            print(build_url(args.category, p, args.sort, args.adult_s))
         return
 
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -83,7 +88,7 @@ def main() -> None:
         os.replace(tmp, out)
 
     for p in range(args.start_page, args.start_page + args.pages):
-        url = build_url(args.category, p, args.sort)
+        url = build_url(args.category, p, args.sort, args.adult_s)
         crawled_at = datetime.now(JST).isoformat(timespec="seconds")
         try:
             html = fetch(url, args.delay)
