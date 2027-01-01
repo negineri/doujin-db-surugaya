@@ -60,6 +60,7 @@ def main() -> None:
     ap.add_argument("--sort", default="modificationTime:descending")
     ap.add_argument("--delay", type=float, default=31.0, help="リクエスト間隔(秒)。Crawl-delay: 30")
     ap.add_argument("--out", default="data/doujin.jsonl")
+    ap.add_argument("--save-every", type=int, default=100, help="N ページごとに中間保存(長時間バックフィル用)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -72,6 +73,14 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     store = load_existing(out)
     before = len(store)
+
+    def save(store: dict) -> None:
+        # 一時ファイルへ書いてから rename。書き出し中のクラッシュでマスターを壊さない
+        tmp = out.with_name(out.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            for rec in store.values():
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        os.replace(tmp, out)
 
     for p in range(args.start_page, args.start_page + args.pages):
         url = build_url(args.category, p, args.sort)
@@ -92,13 +101,10 @@ def main() -> None:
         if not records:
             print("[info] 0 件のため以降のページ取得を打ち切る", file=sys.stderr)
             break
+        if args.save_every and (p - args.start_page + 1) % args.save_every == 0:
+            save(store)
 
-    # 一時ファイルへ書いてから rename。書き出し中のクラッシュでマスターを壊さない
-    tmp = out.with_name(out.name + ".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        for rec in store.values():
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    os.replace(tmp, out)
+    save(store)
     print(f"完了: {before} -> {len(store)} 件 を {out} に保存", file=sys.stderr)
 
 
