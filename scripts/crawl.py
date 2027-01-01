@@ -11,6 +11,7 @@ Crawl-delay: 30 を尊重してリクエスト間に待挿入する。
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.parse
@@ -82,15 +83,22 @@ def main() -> None:
             continue
         records = parse(html, crawled_at)
         for r in records:
-            store[r["product_code"]] = r
+            code = r["product_code"]
+            prev = store.get(code)
+            # 初回確認時は last_seen_at をそのまま初回日時とする
+            r["first_seen_at"] = (prev or {}).get("first_seen_at") or r["last_seen_at"]
+            store[code] = r
         print(f"[ok] page={p} {len(records)} 件 (累計 {len(store)} 件)", file=sys.stderr)
         if not records:
             print("[info] 0 件のため以降のページ取得を打ち切る", file=sys.stderr)
             break
 
-    with out.open("w", encoding="utf-8") as f:
+    # 一時ファイルへ書いてから rename。書き出し中のクラッシュでマスターを壊さない
+    tmp = out.with_name(out.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
         for rec in store.values():
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    os.replace(tmp, out)
     print(f"完了: {before} -> {len(store)} 件 を {out} に保存", file=sys.stderr)
 
 

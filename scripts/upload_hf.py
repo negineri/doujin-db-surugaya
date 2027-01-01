@@ -41,7 +41,9 @@ def main() -> None:
     api.create_repo(args.repo, repo_type="dataset", private=args.private, exist_ok=True)
 
     ts = datetime.now(JST).isoformat(timespec="seconds")
-    allow = ["*.parquet", "*.jsonl", "data/*.parquet", "data/*.jsonl", "README.md"]
+    # JSONL マスターはローカル管理とし、HF へは Parquet とデータセットカードのみ置く
+    # (スナップショット上書き方式ではファイル数を減らすほど履歴の肥大化を抑えられるため)
+    allow = ["*.parquet", "data/*.parquet", "README.md"]
     if Path("README.md").exists():  # データセットカード
         allow.append("README.md")
     api.upload_folder(

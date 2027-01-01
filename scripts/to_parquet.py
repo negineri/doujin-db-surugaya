@@ -22,7 +22,8 @@ SCHEMA = pa.schema([
     ("model_number", pa.string()),
     ("release_date", pa.string()),  # YYYY-MM-DD(欠損 null)。日付型は運用決定まで string とする
     ("url", pa.string()),
-    ("crawled_at", pa.string()),  # ISO8601(JST)
+    ("first_seen_at", pa.string()),  # ISO8601(JST)。初回確認日時
+    ("last_seen_at", pa.string()),   # ISO8601(JST)。最終確認日時
 ])
 
 

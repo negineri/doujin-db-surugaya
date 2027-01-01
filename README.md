@@ -26,7 +26,9 @@ dataset_info:
       dtype: string
     - name: url
       dtype: string
-    - name: crawled_at
+    - name: first_seen_at
+      dtype: string
+    - name: last_seen_at
       dtype: string
   config_name: default
   splits:
@@ -82,17 +84,22 @@ dataset_info:
 | `model_number` | string? | 型番(JAN は詳細ページのみ) |
 | `release_date` | date? | 発売日 `YYYY-MM-DD` |
 | `url` | string | 詳細ページ URL |
-| `crawled_at` | datetime | 取得日時(JST)。価格変動を追うための必須管理カラム |
+| `first_seen_at` | datetime | 初回確認日時(JST)。upsert 時に維持される |
+| `last_seen_at` | datetime | 最終確認日時(JST)。鮮度管理・long 期間未確認(カタログ脱落候補)の判定に使う |
 
 `sample/sample.jsonl` に実データ 20 件のサンプルあり(search_word=少女、1 ページ目)。
 
 ## データセット運用案(Hugging Face)
 
-- **形式**: Parquet を正、JSONL を生データとして同梱。
+- **形式**: HF へは Parquet とデータセットカード(README)のみアップロード。JSONL マスターはローカル管理(リポジトリ肥大化の抑制)。
 - **更新方式**: スナップショット方式(定期再生成 + 上書きコミット、revisions で履歴管理)を基本に、
   価格推移を重視するなら日付パーティション(`data/YYYY-MM/*.parquet`)も検討。
-- **更新戦略**: 日常の更新は `sort=modificationTime:descending` で上位 N ページを取得し、
-  `product_code` をキーにマージ(upsert)。`crawled_at` で各レコードの鮮度が分かる。
+- **更新戦略**: 駿河屋に「登録日時順」のソートは無い(選択肢は関連順 / 更新の新しい順 / 発売日 / 価格のみ)。
+  新規登録も既存更新も `modificationTime` が動くため、日常の差分取得は `sort=modificationTime:descending`
+  の上位 N ページで新着と更新をまとめて拾える。`product_code` をキーに upsert し、
+  `first_seen_at` / `last_seen_at` で鮮度とカタログ脱落候補を判定する。
+- **ソート・ファセット**: 一覧のソートは `sort` パラメータ。ファセット `restrict[]=purchase_hendou=新規追加`
+  で「新規追加」の絞り込みも可能。
 - 詳細ページの取得は 1 件 = 1 リクエストのため、初回バックフィルでは全件詳細取得を避け、
   一覧ページで取れる範囲を基本とし、必要に応じ新着分のみの詳細取得を推奨。
 

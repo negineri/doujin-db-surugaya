@@ -63,7 +63,7 @@ def parse(html: str, crawled_at: str) -> list[dict]:
             "model_number": model or None,
             "release_date": release_date or None,
             "url": f"https://www.suruga-ya.jp/kaitori/kaitori_detail/{code}" if code else None,
-            "crawled_at": crawled_at,
+            "last_seen_at": crawled_at,
         }
         records.append(record)
     return records
