@@ -82,6 +82,31 @@ dataset_info:
 
 **詳細ページ(`/kaitori/kaitori_detail/<商品コード>`)で追加取得可能**: JAN、定価、メーカー、カテゴリ階層(同人 ≫ 同人ソフト ≫ 音楽CD ≫ ドラマ)、備考(メディア情報等)、販売ページへのリンク。
 
+### ページ送りの壁とスライス列挙(2027-01-02 検証)
+
+- **1 クエリにつき page 1,000(約 20,000 件)までしかページ送りできない**。
+  それ以降は同じページが返る(同人誌 × 2024 年 61,028 件で page 1000/2000/3000/3051 が同一内容であることを確認)。
+  「更新の新しい順」で 94,000 ページを walk しても 1 万件程度で新規が増えなくなったのはこのため。
+- 2 万件未満のスライスは取りこぼしなく列挙できる: 同人ソフト × 2024 年(2,560 件)を 128 ページで
+  **カバレッジ 100.0%**(重複 0)で巡回完了。
+- **発売日が null の商品は年範囲 `[a,b]` に含まれない**(同人カテゴリで 271,926 件 = 約 14.5%)。
+  `[*,*]` は年制限なしと同一(全件)で、null を直接指す範囲指定はない。
+- `sort` 参数は不安定(発売日昇順でも単調でない)。ただし列挙には並びの正しさより
+  「同じクエリを端まで歩けるか」が重要で、それは成立する。
+
+### 全件取得の設計(スライス方式、crawl_slices.py)
+
+```
+2 モード(既定 = 一般 / adult_s=3 = 成年向け)
+  × 発売年スライス release_year=[Y,Y](該当が 2 万件を超える年は元ネタ subgenre で再分割)
+  × 発売日 null バケット(年を付けないスライス)
+```
+
+- 各スライスは端まで walk し、`slices` テーブルに該当件数・取得件数・ページ数・状態を記録。
+  取得 < 該当 のスライスは一覧の打ち切り分として約 1〜2% 残るため、`status` で監査する。
+- 実測(1993 年): 親スライス 3,719/4,154 + 元ネタ 20 分割で DB 4,073 件 = **カバレッジ 98.1%**。
+- 処理時間: 1 年あたり数十〜数百リクエスト。全体で数週間〜1 ヶ月弱の見込み(10 秒間隔)。
+
 ## スキーマ案(SQLite / Parquet 共通)
 
 | カラム | 型 | 説明 |
@@ -121,11 +146,17 @@ dataset_info:
 ## スクリプトの使い方
 
 ```bash
-# 最新更新順で 5 ページ(100 件)取得し SQLite に upsert(約 3 分)
+# 全件バックフィル(スライス方式)。既定モードの年巡回 → null → adult の順で実行
+python3 scripts/crawl_slices.py --start-year 2027 --end-year 1970
+python3 scripts/crawl_slices.py --null-years
+python3 scripts/crawl_slices.py --adult --start-year 2027 --end-year 1970
+python3 scripts/crawl_slices.py --adult --null-years
+
+# 差分更新(最新更新順で N ページを upsert。日常 cron 用)
 python3 scripts/crawl.py --pages 5 --db data/doujin.sqlite
 
-# 成年向けのみ取得(全件は既定パス + adult_s=3 パスの 2 パス)
-python3 scripts/crawl.py --adult-s 3 --pages 5
+# 成年向けのみ差分取得
+python3 scripts/crawl.py --pages 5 --adult-s 3
 
 # 取得前に URL 確認のみ
 python3 scripts/crawl.py --pages 5 --dry-run
@@ -141,10 +172,14 @@ HF_TOKEN=hf_xxx ops/snapshot_hf.sh
 
 # 脱落の標本調査(詳細ページを再取得して生存確認。30 件で約 15 分)
 python3 scripts/audit_stale.py --sample 30
+
+# スライス網羅性の検証(同人ソフト × 2024 を全ページ巡回)
+python3 scripts/verify_slice.py
 ```
 
-日次運用は cron で「crawl.py(差分)→ snapshot_hf.sh」を実行する。
+差分更新は cron で「crawl.py(差分)→ snapshot_hf.sh」を実行する。
 HF の revisions がそのまま履歴になる。
+スライス完了後のカバレッジ監査は `slices` テーブル(`status != 'complete'`)で行う。
 
 注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
 全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)でカバー範囲が決まるため、要検討。
@@ -154,13 +189,15 @@ HF の revisions がそのまま履歴になる。
 ## ディレクトリ構成
 
 ```
-scripts/crawl.py          # クローラ(Crawl-delay 30 準拠、SQLite へページ単位 upsert)
+scripts/crawl_slices.py   # 全件バックフィル本体(発売年 × 元ネタのスライス分割、slices テーブルに監査情報)
+scripts/crawl.py          # 差分クローラ(更新順 N ページ、SQLite へページ単位 upsert)
 scripts/parse_search.py   # 検索結果 HTML → レコード変換(JSONL 出力)
 scripts/to_parquet.py     # SQLite/JSONL → Parquet 変換(zstd)
 scripts/upload_hf.py      # HF Dataset へのアップロード
 scripts/audit_stale.py    # カタログ脱落の標本調査(SQLite クエリで候補抽出)
+scripts/verify_slice.py   # スライス網羅性の検証(同人ソフト × 2024)
 ops/snapshot_hf.sh        # 定期 HF 書き出し(公開 + バックアップ)
-data/doujin.sqlite        # マスター DB(gitignore。ローカル管理)
+data/doujin.sqlite        # マスター DB + slices テーブル(gitignore。ローカル管理)
 data/seed.jsonl           # シードデータ 500 件(テスト用フィクスチャとして保持)
 data/seed.parquet         # 同上 Parquet 版(32KB)
 sample/sample.jsonl       # 開発用サンプル(20 件)
@@ -171,4 +208,4 @@ requirements.txt          # pyarrow / huggingface_hub
 
 - データの利用・再配布は駿河屋の利用規約を確認のうえ判断する(買取価格は常に変動する参考価格)。
 - クロールは Crawl-delay: 30 を尊重し、深夜帯など負荷の少ない時間帯で実行する。
-- 検索結果は既定で成年向け商品が除外表示される。全件を対象にする場合の取得条件(`p_hyoji` 等)は要追加検証。
+- 検索結果は既定で成年向け商品が除外表示される。成年向けのみは `adult_s=3` で取得(検証済み。Cookie 不要)。
