@@ -21,9 +21,6 @@ DETAIL_RE = re.compile(r'href="/kaitori/kaitori_detail/([^"]+)"')
 INFO_RE = re.compile(
     r"</td>\s*<td>\s*([0-9/]+)?<br>\s*([^<]*)<br>\s*([A-Z0-9-]+)\s*</td>", re.S
 )
-PRICE_RE = re.compile(r'<div class="price-grade">\s*<span>([0-9,]+)円</span>', re.S)
-# カート用 hidden input の方が機械可読性が高い。-1 は「メールにてお見積」(価格未定)
-KAKAKU_RE = re.compile(r'name="kakaku(?:=[A-Z0-9-]+)?"\s+value="(-?[0-9]+)"')
 COUNT_RE = re.compile(r"該当件数：([0-9,]+)件")
 
 
@@ -55,20 +52,9 @@ def parse(html: str, crawled_at: str) -> list[dict]:
         code = m_detail.group(1) if m_detail else None
         m_cat = CATEGORY_RE.search(block)
         m_info = INFO_RE.search(block)
-        m_kakaku = KAKAKU_RE.search(block)
-        m_price = PRICE_RE.search(block)
 
         release_date = clean(m_info.group(1)).replace("/", "-") if m_info and m_info.group(1) else None
         model = clean(m_info.group(2)) if m_info else None
-
-        if m_kakaku and int(m_kakaku.group(1)) >= 0:
-            buy_price, price_type = int(m_kakaku.group(1)), "fixed"
-        elif m_kakaku:
-            buy_price, price_type = None, "mail_estimate"  # メールにてお見積
-        elif m_price:
-            buy_price, price_type = int(m_price.group(1).replace(",", "")), "fixed"
-        else:
-            buy_price, price_type = None, "unknown"
 
         record = {
             "product_code": code,
@@ -76,8 +62,6 @@ def parse(html: str, crawled_at: str) -> list[dict]:
             **parse_title(m_title.group(1)),
             "model_number": model or None,
             "release_date": release_date or None,
-            "buy_price": buy_price,
-            "price_type": price_type,
             "url": f"https://www.suruga-ya.jp/kaitori/kaitori_detail/{code}" if code else None,
             "crawled_at": crawled_at,
         }

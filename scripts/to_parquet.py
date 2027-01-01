@@ -21,8 +21,6 @@ SCHEMA = pa.schema([
     ("circle", pa.string()),
     ("model_number", pa.string()),
     ("release_date", pa.string()),  # YYYY-MM-DD(欠損 null)。日付型は運用決定まで string とする
-    ("buy_price", pa.int32()),
-    ("price_type", pa.string()),
     ("url", pa.string()),
     ("crawled_at", pa.string()),  # ISO8601(JST)
 ])

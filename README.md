@@ -24,10 +24,6 @@ dataset_info:
       dtype: string
     - name: release_date
       dtype: string
-    - name: buy_price
-      dtype: int32
-    - name: price_type
-      dtype: string
     - name: url
       dtype: string
     - name: crawled_at
@@ -85,8 +81,6 @@ dataset_info:
 | `circle` | string? | サークル名 |
 | `model_number` | string? | 型番(JAN は詳細ページのみ) |
 | `release_date` | date? | 発売日 `YYYY-MM-DD` |
-| `buy_price` | int? | 買取価格(円)。価格未定は null |
-| `price_type` | string | `fixed` / `mail_estimate` / `unknown` |
 | `url` | string | 詳細ページ URL |
 | `crawled_at` | datetime | 取得日時(JST)。価格変動を追うための必須管理カラム |
 
@@ -126,8 +120,8 @@ HF_TOKEN=hf_xxx python3 scripts/upload_hf.py --repo negineri/doujin-db
 
 注意: 現行の `crawl.py` は検索語に「同人」を使っている(空検索が不可のため)。
 全件バックフィル時は検索語の選択(アルファベット・ひらがな・カテゴリ名列挙など)でカバー範囲が決まるため、要検討。
-シード 500 件の内訳: 男性向一般同人誌 257 / 女性向け一般同人誌 181 / その他ソフト 62、
-買取価格あり 97 件(中央値 500 円)、メール見積り 401 件。発売日は 1995〜2026 年が混在。
+シード 500 件の内訳: 男性向一般同人誌 257 / 女性向け一般同人誌 181 / その他ソフト 62。
+発売日は 1995〜2026 年が混在。買取価格(`buy_price` / `price_type`)はスキーマから除外済み。
 
 ## ディレクトリ構成
 
