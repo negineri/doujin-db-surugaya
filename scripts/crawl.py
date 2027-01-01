@@ -98,7 +98,7 @@ def main() -> None:
     ap.add_argument("--start-page", type=int, default=1)
     ap.add_argument("--sort", default="modificationTime:descending")
     ap.add_argument("--adult-s", default=None, help="3 = 成年向けのみ取得(既定は成年向けを除く)")
-    ap.add_argument("--delay", type=float, default=31.0, help="リクエスト間隔(秒)。Crawl-delay: 30")
+    ap.add_argument("--delay", type=float, default=10.0, help="リクエスト間隔(秒)。指定は 30 だが 10 で運用")
     ap.add_argument("--db", default="data/doujin.sqlite")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()

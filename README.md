@@ -60,7 +60,7 @@ dataset_info:
 - **search_word 空では 0 件**になる(総ざらい不可)。`*` などのワイルドカードも不可。
   全件取得には検索語の分割列挙、または `restrict[]` ファセット + ページ送りの併用が必要。
 - 並び替え: `sort=modificationTime:descending`(更新の新しい順)等が指定可能 → **継続更新はこれで新着/価格変動を追える**。
-- robots.txt: `/kaitori/` は禁止でない。`Crawl-delay: 30` 指定あり(実運用では間隔を守る)。
+- robots.txt: `/kaitori/` は禁止でない。`Crawl-delay: 30` 指定あり(本プロジェクトでは 10 秒間隔で運用)。
 
 ### URL パラメータ
 
